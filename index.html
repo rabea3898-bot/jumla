@@ -306,17 +306,26 @@ const store = {
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
 function toast(t){const el=$("#toast");el.textContent=t;el.classList.add("show");clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove("show"),1800)}
-const toInt = v=>{v=String(v).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));const n=parseInt(v,10);return isNaN(n)?0:n};
+const MAXQ = 9999;                               // أعلى كمية للسطر
+const toInt = v=>{v=String(v).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d));const n=parseInt(v,10);return isNaN(n)?0:Math.min(n,MAXQ)};
 
 /* ===== السلة ===== */
 let cart = store.get("qy_cart",[]).filter(l=>byNo[l.n]&&l.q>0);   // [{n, v, q}]
 function saveCart(){store.set("qy_cart",cart);renderBar();markCards()}
+function emptyCart(){cart=[];store.set("qy_prev",null);saveCart();cust.notes="";store.set("qy_cust",cust)}
+/* بعد تأكيد الإرسال: نشيل اللي انرسل بس، ولو أضاف المحل أصناف بعده تبقى */
+function removeSent(o){
+  store.set("qy_prev",null);
+  o.lines.forEach(s=>{const l=cart.find(c=>c.n===s.n&&(c.v||"")===(s.v||""));if(l)l.q-=s.q});
+  cart=cart.filter(l=>l.q>0);
+  if(!cart.length)emptyCart();else{saveCart();cust.notes="";store.set("qy_cust",cust)}
+}
 function lineTotal(l){return h(byNo[l.n].price)*l.q}
 function cartTotal(){return cart.reduce((s,l)=>s+lineTotal(l),0)}
 function cartPieces(){return cart.reduce((s,l)=>s+l.q,0)}
 function addLine(n,v,q){
   const ex=cart.find(l=>l.n===n&&l.v===v);
-  if(ex) ex.q+=q; else cart.push({n,v,q});
+  if(ex) ex.q=Math.min(MAXQ,ex.q+q); else cart.push({n,v,q});
   saveCart();
 }
 
@@ -399,7 +408,10 @@ let view = "cart";
 const cust = store.get("qy_cust",{shop:"",owner:"",phone:"",loc:"",notes:""});
 let order = null;
 
-function openCart(){view="cart";drawCart();$("#ovC").classList.add("open")}
+function openCart(){
+  const o=getPending();                          // طلب انفتح له الواتساب وما تأكد: نسأل قبل ما نعرض السلة، عشان ما يتكرر
+  if(o){order=o;view="ask"}else view="cart";
+  drawCart();$("#ovC").classList.add("open")}
 function drawCart(){
   if(view==="cart") return drawCartView();
   if(view==="inv") return drawInvoice();
@@ -431,7 +443,8 @@ function drawCartView(){
     <div class="f"><label>ملاحظات</label><textarea id="cNotes" placeholder="وقت التوصيل، تفاصيل إضافية…">${esc(cust.notes)}</textarea></div>
     <div class="err" id="cErr"></div>
     <button class="btn dark" id="toInv">مراجعة الفاتورة</button>
-    <button class="btn ghost" data-close="ovC">إضافة أصناف أخرى</button>`;
+    <button class="btn ghost" data-close="ovC">إضافة أصناف أخرى</button>
+    <button class="btn ghost" id="clearCart" style="color:var(--red)">تفريغ الطلب</button>`;
 }
 function readCust(){
   cust.shop=$("#cShop").value.trim(); cust.owner=$("#cOwner").value.trim();
@@ -439,7 +452,7 @@ function readCust(){
   store.set("qy_cust",cust);
 }
 function normPhone(s){
-  s=String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[^\d]/g,"");
+  s=String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[^\d]/g,"");
   if(s.startsWith("00966")) s=s.slice(5); else if(s.startsWith("966")) s=s.slice(3);
   if(s.length===9&&s.startsWith("5")) s="0"+s;
   return /^05\d{8}$/.test(s)?s:null;
@@ -456,13 +469,14 @@ function buildOrder(){
   const d=new Date();
   const lines=cart.map(l=>{const p=byNo[l.n];return {n:p.n,name:p.name,v:l.v,u:p.u,price:p.price,q:l.q,total:lineTotal(l)}});
   const total=cartTotal();
-  return {no:makeOrderNo(d),date:fmtDate(d),shop:cust.shop,owner:cust.owner,phone:normPhone(cust.phone),loc:cust.loc,notes:cust.notes,
+  return {no:makeOrderNo(d),prev:store.get("qy_prev",null),date:fmtDate(d),shop:cust.shop,owner:cust.owner,phone:normPhone(cust.phone),loc:cust.loc,notes:cust.notes,
     lines,total,vat:Math.round(total*15/115),pieces:cartPieces()};
 }
 function waText(o){
   const L=[];
   L.push("🧾 *طلب جملة جديد — قرمشيات أم يزن*");
   L.push("رقم الطلب: "+o.no);
+  if(o.prev) L.push("♻️ بديل عن الطلب: "+o.prev);
   L.push("التاريخ: "+o.date);
   L.push("━━━━━━━━━━━━");
   L.push("🏪 المحل: "+o.shop);
@@ -521,11 +535,19 @@ function drawDone(){
 }
 /* الترتيب: مع فتح الواتساب تنرسل نسخة الإيميل لحالها (بدون أسعار) */
 function setPending(o){store.set("qy_pending",o?{...o,at:Date.now()}:null)}
-function getPending(){const o=store.get("qy_pending",null);return o&&Date.now()-o.at<864e5?o:null}
+function getPending(){const o=store.get("qy_pending",null);return o&&Date.now()-o.at<30*864e5?o:null}
 function sendMail(o){
   if(!MAIL_URL) return;
-  const m={no:o.no,shop:o.shop,owner:o.owner,phone:o.phone,loc:o.loc,notes:o.notes,lines:o.lines.map(l=>({name:l.name,v:l.v,u:l.u,q:l.q}))};
-  try{fetch(MAIL_URL,{method:"POST",mode:"no-cors",keepalive:true,headers:{"Content-Type":"text/plain"},body:JSON.stringify(m)}).catch(()=>{})}catch(e){}
+  const m={no:o.no,prev:o.prev||"",shop:o.shop,owner:o.owner,phone:o.phone,loc:o.loc,notes:o.notes,lines:o.lines.map(l=>({name:l.name,v:l.v,u:l.u,q:l.q}))};
+  store.set("qy_mailq",store.get("qy_mailq",[]).filter(x=>x.m.no!==m.no).concat({at:Date.now(),m}));
+  flushMail();
+}
+/* الإيميل ينحفظ في الجوال لين يوصل: لو النت مقطوع يعيد لحاله. السكربت يتجاهل المكرر خلال 6 ساعات */
+function flushMail(){
+  if(!MAIL_URL) return;
+  const q=store.get("qy_mailq",[]).filter(x=>Date.now()-x.at<5*36e5);store.set("qy_mailq",q);
+  q.forEach(x=>{try{fetch(MAIL_URL,{method:"POST",mode:"no-cors",keepalive:true,headers:{"Content-Type":"text/plain"},body:JSON.stringify(x.m)})
+    .then(()=>store.set("qy_mailq",store.get("qy_mailq",[]).filter(y=>y.m.no!==x.m.no))).catch(()=>{})}catch(e){}});
 }
 function drawConfirm(){
   const o=order;
@@ -592,7 +614,7 @@ document.addEventListener("click",e=>{
     $("#ovP").classList.remove("open"); toast(`تمت إضافة ${q} ${p.u} — ${p.name}`);return;
   }
   // cart
-  if(t.dataset.lq!==undefined){const l=cart[+t.dataset.lq];l.q=Math.max(1,l.q+Number(t.dataset.d));saveCart();keepCust();drawCartView();return}
+  if(t.dataset.lq!==undefined){const l=cart[+t.dataset.lq];l.q=Math.min(MAXQ,Math.max(1,l.q+Number(t.dataset.d)));saveCart();keepCust();drawCartView();return}
   if(t.dataset.del!==undefined){cart.splice(+t.dataset.del,1);saveCart();keepCust();drawCartView();return}
   if(t.id==="toInv"){
     readCust();
@@ -603,13 +625,15 @@ document.addEventListener("click",e=>{
   }
   if(t.id==="backCart"){view="cart";drawCartView();return}
   if(t.id==="sendWa"){setPending(order);sendMail(order);setTimeout(()=>{view="ask";drawConfirm()},400);return}
-  if(t.id==="waYes"){setPending(null);view="done";drawDone();return}
-  if(t.id==="waEdit"){setPending(null);view="cart";drawCartView();return}
+  if(t.id==="waYes"){setPending(null);removeSent(order);view="done";drawDone();return}
+  if(t.id==="clearCart"){if(!t.dataset.sure){t.dataset.sure=1;t.textContent="متأكد؟ اضغط مرة ثانية للتفريغ";return}emptyCart();drawCartView();toast("تم تفريغ الطلب");return}
+  if(t.id==="waEdit"){store.set("qy_prev",order.no);setPending(null);view="cart";drawCartView();return}
   if(t.id==="copyTxt"){copyOrder();return}
-  if(t.id==="newOrder"){cart=[];saveCart();order=null;view="cart";$("#ovC").classList.remove("open");toast("بدأنا طلب جديد");return}
+  if(t.id==="newOrder"){order=null;view="cart";$("#ovC").classList.remove("open");toast("بدأنا طلب جديد");return}
 });
 function keepCust(){ if($("#cShop")) readCust(); }
 document.addEventListener("input",e=>{
+  if(["cShop","cOwner","cPhone","cLoc","cNotes"].includes(e.target.id)){readCust();return}   // تنحفظ وهو يكتب
   if(e.target.id==="q"){renderList();return}
   if(e.target.id==="pq"){sel.q=Math.max(0,toInt(e.target.value));const b=$("#addBtn");if(b)b.textContent=`أضف للطلب · ${money(h(byNo[sel.n].price)*sel.q)} ر.س`;return}
 });
@@ -621,6 +645,13 @@ const tools=$("#tools");
 window.addEventListener("scroll",()=>tools.classList.toggle("stuck",window.scrollY>tools.offsetTop-2),{passive:true});
 
 renderCats();renderList();renderBar();
+flushMail();window.addEventListener("online",flushMail);
+/* الأيقونة تبقى مفتوحة بالأيام: لو رجع لها بعد نص ساعة نحدّث الصفحة عشان الأسعار تكون آخر شي */
+const openedAt=Date.now();
+function refreshIfOld(){if(document.visibilityState==="visible"&&Date.now()-openedAt>18e5&&!document.querySelector(".ov.open"))location.reload()}
+document.addEventListener("visibilitychange",refreshIfOld);window.addEventListener("pageshow",refreshIfOld);
+/* الكتالوج مفتوح في صفحتين: السلة وحدة */
+window.addEventListener("storage",e=>{if(e.key==="qy_cart"){cart=store.get("qy_cart",[]).filter(l=>byNo[l.n]&&l.q>0);renderBar();markCards()}});
 /* لو قفل الصفحة قبل ما يأكد، نسأله أول ما يرجع */
 {const o=getPending();if(o){order=o;view="ask";drawConfirm();$("#ovC").classList.add("open")}}
 </script>

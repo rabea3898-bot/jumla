@@ -137,6 +137,17 @@ footer{padding:26px 0 120px;text-align:center;color:var(--mut);font-size:12.5px;
 .f input,.f textarea{border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;outline:0;background:#FFFDF9}
 .f input:focus,.f textarea:focus{border-color:var(--or)}
 .f textarea{min-height:64px;resize:vertical}
+#again:empty{display:none}
+.againb{width:100%;margin-top:14px;padding:14px 16px;border-radius:14px;border:1.5px dashed var(--or);background:var(--orl);color:#8A4B00;font-weight:800;font-size:16px}
+.againb span{display:block;font-size:12.5px;font-weight:500;margin-top:2px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.f input,.f textarea{width:100%;min-width:0}
+.f .bad{border-color:var(--red)}
+.f small{color:var(--mut);font-size:12px}
+.taxb{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:var(--orl);border:1.5px solid var(--or2);border-radius:14px;padding:12px 14px;margin-top:14px;color:#7A4A00;font-weight:700}
+.taxb span{display:block;font-size:12.5px;font-weight:500}
+.addic[hidden]{display:none}
+.taxb.ok{background:#E9F6EC;border-color:var(--ok);color:#14602B}
 .note{background:var(--orl);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.7;color:#7A4A00;margin-top:12px}
 
 /* invoice */
@@ -178,6 +189,7 @@ footer{padding:26px 0 120px;text-align:center;color:var(--mut);font-size:12.5px;
       <span>49 صنف</span><span>9 فئات</span><span>السعر للقطعة الواحدة</span><span>شامل الضريبة 15%</span>
     </div>
     <button class="addic" id="addIcon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M12 8v7M8.5 11.5h7"/></svg>أضف الأيقونة لجوالك</button>
+    <button class="addic" id="openTax" data-tax="1" hidden>بيانات الفاتورة الضريبية</button>
   </div>
 </header>
 
@@ -199,6 +211,7 @@ footer{padding:26px 0 120px;text-align:center;color:var(--mut);font-size:12.5px;
   </div>
 </div>
 
+<div class="wrap" id="again"></div>
 <main class="wrap" id="list"></main>
 
 <footer class="wrap">
@@ -215,6 +228,7 @@ footer{padding:26px 0 120px;text-align:center;color:var(--mut);font-size:12.5px;
 <div class="ov" id="ovC"><div class="sheet" id="sheetC"></div></div>
 <!-- إضافة الأيقونة -->
 <div class="ov" id="ovI"><div class="sheet" id="sheetI"></div></div>
+<div class="ov" id="ovT"><div class="sheet" id="sheetT"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -315,6 +329,7 @@ function saveCart(){store.set("qy_cart",cart);renderBar();markCards()}
 function emptyCart(){cart=[];store.set("qy_prev",null);saveCart();cust.notes="";store.set("qy_cust",cust)}
 /* بعد تأكيد الإرسال: نشيل اللي انرسل بس، ولو أضاف المحل أصناف بعده تبقى */
 function removeSent(o){
+  store.set("qy_last",{no:o.no,at:Date.now(),lines:o.lines.map(l=>({n:l.n,v:l.v,q:l.q,price:l.price}))});
   store.set("qy_prev",null);
   o.lines.forEach(s=>{const l=cart.find(c=>c.n===s.n&&(c.v||"")===(s.v||""));if(l)l.q-=s.q});
   cart=cart.filter(l=>l.q>0);
@@ -372,6 +387,26 @@ function renderBar(){
   $("#cbar").classList.toggle("show",n>0);
   $("#cCnt").textContent = n;
   $("#cTot").textContent = money(cartTotal())+" ر.س";
+  renderAgain();
+}
+/* كرر آخر طلب: يطلع والسلة فاضية بس، والأسعار دايم أسعار اليوم */
+function renderAgain(){
+  const L=store.get("qy_last",null),box=$("#again");
+  if(!L||cart.length||!againLines(L).ok.length){box.innerHTML="";return}
+  const k=againLines(L).ok.length,d=new Date(L.at);
+  box.innerHTML=`<button class="againb" id="againBtn">🔁 كرر آخر طلب<span>${k===1?"صنف واحد":k===2?"صنفين":k<=10?k+" أصناف":k+" صنف"} · من يوم ${d.getDate()}/${d.getMonth()+1} · تراجعه وتعدّله قبل الإرسال</span></button>`;
+}
+function againLines(L){
+  const has=(p,v)=>!v||v.split(" · ").every(x=>(p.f||[]).includes(x)||(p.t||[]).includes(x));
+  const ok=[],gone=[];(L.lines||[]).forEach(l=>{const p=byNo[l.n];(p&&l.q>0&&has(p,l.v)?ok:gone).push(l)});
+  return {ok,gone,chg:ok.filter(l=>h(l.price)!==h(byNo[l.n].price)).length};
+}
+let cartNote="";
+function orderAgain(){
+  const a=againLines(store.get("qy_last",{lines:[]}));if(cart.length||!a.ok.length) return;
+  cart=a.ok.map(l=>({n:l.n,v:l.v,q:l.q}));
+  cartNote=[a.gone.length?`${a.gone.length} من أصناف طلبك السابق ما عاد متوفر، وما انضاف.`:"",a.chg?`${a.chg} من الأصناف تغيّر سعره عن طلبك السابق.`:""].filter(Boolean).join(" ");
+  saveCart();openCart();cartNote="";$("#sheetC").scrollTop=0;
 }
 
 /* ===== نافذة الصنف ===== */
@@ -426,6 +461,7 @@ function drawCartView(){
   const tot = cartTotal();
   $("#sheetC").innerHTML = `
     <div class="shd"><h3>طلبك (${cart.length} سطر)</h3><button class="x" data-close="ovC">×</button></div>
+    ${cartNote?`<div class="note" style="margin:0 0 10px">${cartNote}</div>`:""}
     ${cart.map((l,i)=>{const p=byNo[l.n];return `<div class="line">
       <img src="${IMG[p.n]}" alt="">
       <div class="inf"><b>${p.n} · ${p.name}</b><span>${esc(l.v||"—")} · ${p.price.toFixed(2)} ر.س</span><br><em>${money(lineTotal(l))} ر.س</em> <button class="del" data-del="${i}">حذف</button></div>
@@ -441,6 +477,7 @@ function drawCartView(){
     <div class="f"><label>رقم الجوال <i>*</i></label><input id="cPhone" value="${esc(cust.phone)}" inputmode="tel" dir="ltr" placeholder="05xxxxxxxx" style="text-align:right"></div>
     <div class="f"><label>المدينة / الحي</label><input id="cLoc" value="${esc(cust.loc)}" placeholder="مثال: مكة — العزيزية"></div>
     <div class="f"><label>ملاحظات</label><textarea id="cNotes" placeholder="وقت التوصيل، تفاصيل إضافية…">${esc(cust.notes)}</textarea></div>
+    ${taxBtn()}
     <div class="err" id="cErr"></div>
     <button class="btn dark" id="toInv">مراجعة الفاتورة</button>
     <button class="btn ghost" data-close="ovC">إضافة أصناف أخرى</button>
@@ -530,6 +567,7 @@ function drawDone(){
     <p>رقم الطلب: <b>${order.no}</b></p>
     <p>بنتواصل معك لتأكيد الطلب.<br>لو ما وصلت رسالتك في الواتساب، انسخ نص الطلب وأرسله على الرقم <span dir="ltr">+966 50 683 9502</span></p></div>
     <button class="btn ghost" id="copyTxt">نسخ نص الطلب</button>
+    ${tax.sent?"":taxBtn()}
     <button class="btn dark" id="newOrder">طلب جديد</button>
     <button class="btn ghost" data-close="ovC">إغلاق</button>`;
 }
@@ -567,6 +605,83 @@ async function copyOrder(){
     ta.remove();
   }
 }
+
+/* ===== بيانات الفاتورة الضريبية (الرقم الضريبي والعنوان الوطني) — تنحفظ في شيت «تسجيل المحلات من الكتالوج» ===== */
+const SHOP_URL = "";   // فاضي = الخانة مخفية
+const TAX0 = {reg:true,shop:"",phone:"",owner:"",legal:"",vat:"",cr:"",sa:"",bld:"",street:"",dist:"",city:"",zip:"",add:"",sent:0};
+let tax = Object.assign({},TAX0,store.get("qy_tax",{}));
+const TF = [ // المفتاح، العنوان، إجباري؟، مثال، أرقام؟، تلميح
+  ["shop","اسم المحل",1,"مثال: بقالة النور"],["phone","رقم الجوال",1,"05xxxxxxxx",1],
+  ["legal","الاسم حسب السجل التجاري",1,"مثل ما هو مكتوب في شهادة الضريبة"],["vat","الرقم الضريبي",1,"3xxxxxxxxxxxxx3",1,"15 رقم، يبدأ بـ 3 وينتهي بـ 3"],
+  ["cr","السجل التجاري أو الرقم الموحد",0,"xxxxxxxxxx",1,"10 أرقام"],
+  ["sa","العنوان المختصر",0,"ABCD1234",2,"4 حروف إنجليزي و4 أرقام"],
+  ["bld","رقم المبنى",1,"xxxx",1,"4 أرقام"],["zip","الرمز البريدي",1,"xxxxx",1,"5 أرقام"],
+  ["street","الشارع",1,"اسم الشارع"],["dist","الحي",1,"اسم الحي"],["city","المدينة",1,"مثال: مكة"],["add","الرقم الإضافي",0,"xxxx",1,"4 أرقام"]
+];
+const TERR = {shop:"اكتب اسم المحل",phone:"اكتب رقم جوال صحيح يبدأ بـ 05 (10 أرقام)",legal:"اكتب الاسم حسب السجل التجاري",vat:"الرقم الضريبي 15 رقم، يبدأ بـ 3 وينتهي بـ 3",cr:"السجل التجاري أو الرقم الموحد 10 أرقام",sa:"العنوان المختصر 4 حروف إنجليزي و4 أرقام",bld:"رقم المبنى 4 أرقام",zip:"الرمز البريدي 5 أرقام",street:"اكتب اسم الشارع",dist:"اكتب اسم الحي",city:"اكتب المدينة",add:"الرقم الإضافي 4 أرقام"};
+const digits = s=>String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+function taxBtn(){
+  if(!SHOP_URL) return "";
+  return tax.sent ? `<button class="taxb ok" data-tax="1"><div>✅ بيانات الفاتورة الضريبية مسجّلة<span>اضغط لو تبغى تعدّلها</span></div></button>`
+    : `<button class="taxb" data-tax="1"><div>🧾 سجّل بيانات الفاتورة الضريبية<span>الرقم الضريبي والعنوان الوطني، مرة وحدة بس. تقدر ترسل طلبك بدونها.</span></div></button>`;
+}
+function taxField(k){
+  const f=TF.find(x=>x[0]===k),ltr=f[4]?' dir="ltr" style="text-align:right"':"";
+  return `<div class="f"><label>${f[1]} ${f[2]?"<i>*</i>":"(اختياري)"}</label><input data-t="${k}" value="${esc(tax[k])}" placeholder="${f[3]}" maxlength="${f[4]?24:120}"${f[4]===1?' inputmode="numeric"':""}${ltr} autocomplete="off">${f[5]?`<small>${f[5]}</small>`:""}</div>`;
+}
+function drawTax(){
+  $("#sheetT").innerHTML = `
+    <div class="shd"><h3>بيانات الفاتورة الضريبية</h3><button class="x" data-close="ovT" aria-label="إغلاق">×</button></div>
+    ${taxField("shop")}${taxField("phone")}
+    <div class="lbl" style="margin-top:14px">محلك مسجّل في ضريبة القيمة المضافة؟</div>
+    <div class="chips"><button data-reg="1" class="${tax.reg?"on":""}">نعم</button><button data-reg="0" class="${tax.reg?"":"on"}">لا</button></div>
+    ${tax.reg?taxField("vat")+taxField("legal"):""}${taxField("cr")}
+    <div class="lbl" style="margin-top:18px;font-size:15px">العنوان الوطني</div>
+    ${taxField("sa")}
+    <div class="g2">${taxField("bld")}${taxField("add")}${taxField("street")}${taxField("dist")}${taxField("city")}${taxField("zip")}</div>
+    <div class="note">نستخدم هذي البيانات لإصدار فواتيرك وتوصيل طلباتك بس.</div>
+    <div class="err" id="tErr"></div>
+    <button class="btn pri" id="taxSave">حفظ البيانات</button>
+    <button class="btn ghost" data-close="ovT">رجوع</button>`;
+}
+function openTax(){
+  if(!tax.shop) tax.shop=cust.shop; if(!tax.phone) tax.phone=cust.phone; if(!tax.city&&!tax.dist&&/^[^\d—-]{2,20}$/.test(cust.loc)) tax.city=cust.loc;
+  drawTax();$("#ovT").classList.add("open");$("#sheetT").scrollTop=0;
+}
+function taxClean(){
+  const o={reg:tax.reg,owner:cust.owner||""};
+  TF.forEach(f=>{let v=String(tax[f[0]]).trim();if(f[4])v=digits(v).replace(/[\s-]/g,"");o[f[0]]=v});
+  o.phone=normPhone(o.phone)||"";o.sa=o.sa.toUpperCase();
+  if(!o.reg){o.vat="";o.legal=""}
+  const bad=[],t=(k,re)=>{if(!re.test(o[k]))bad.push(k)};
+  t("shop",/./);t("phone",/^05\d{8}$/);if(o.reg){t("vat",/^3\d{13}3$/);t("legal",/./)}
+  t("cr",/^(\d{10})?$/);t("sa",/^([A-Z]{4}\d{4})?$/);t("bld",/^\d{4}$/);t("add",/^(\d{4})?$/);t("street",/./);t("dist",/./);t("city",/./);t("zip",/^\d{5}$/);
+  return {o,bad};
+}
+function taxBad(bad){
+  document.querySelectorAll("#sheetT [data-t]").forEach(i=>i.classList.toggle("bad",bad.includes(i.dataset.t)));
+  $("#tErr").textContent=TERR[bad[0]]||"راجع البيانات";
+  const el=$(`#sheetT [data-t="${bad[0]}"]`);if(el)el.focus();
+}
+async function saveTax(){
+  const {o,bad}=taxClean(),b=$("#taxSave");$("#tErr").textContent="";
+  if(bad.length) return taxBad(bad);
+  taxBad([]);$("#tErr").textContent="";
+  b.disabled=true;b.textContent="جاري الحفظ…";
+  let r=null;
+  try{r=await (await fetch(SHOP_URL,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(o)})).json()}catch(e){}
+  b.disabled=false;b.textContent="حفظ البيانات";
+  if(r&&r.ok){
+    tax.sent=Date.now();store.set("qy_tax",tax);
+    if(!cust.shop)cust.shop=o.shop;if(!cust.phone)cust.phone=o.phone;store.set("qy_cust",cust);
+    $("#ovT").classList.remove("open");toast("تم حفظ بيانات محلك");
+    if($("#ovC").classList.contains("open")){if(view==="cart")drawCartView();else if(view==="done")drawDone()}
+    return;
+  }
+  if(r&&r.bad&&r.bad.length) return taxBad(r.bad);
+  $("#tErr").textContent="ما وصلت البيانات. هي محفوظة في جوالك، تأكد من النت واضغط «حفظ البيانات» مرة ثانية.";
+}
+if(SHOP_URL)$("#openTax").hidden=false;
 
 /* ===== إضافة الأيقونة للشاشة الرئيسية ===== */
 const PAGE_URL = "https://rabea3898-bot.github.io/jumla/";   // رابط الكتالوج اللي ينرسل للمحلات
@@ -623,6 +738,10 @@ document.addEventListener("click",e=>{
     if(!normPhone(cust.phone)){err.textContent="اكتب رقم جوال صحيح يبدأ بـ 05 (10 أرقام)";$("#cPhone").focus();return}
     order=buildOrder();view="inv";drawInvoice();$("#sheetC").scrollTop=0;return;
   }
+  if(t.dataset.tax){if(view==="cart")keepCust();openTax();return}
+  if(t.dataset.reg!==undefined){tax.reg=t.dataset.reg==="1";tax.sent=0;store.set("qy_tax",tax);drawTax();return}
+  if(t.id==="againBtn"){orderAgain();return}
+  if(t.id==="taxSave"){saveTax();return}
   if(t.id==="backCart"){view="cart";drawCartView();return}
   if(t.id==="sendWa"){setPending(order);sendMail(order);setTimeout(()=>{view="ask";drawConfirm()},400);return}
   if(t.id==="waYes"){setPending(null);removeSent(order);view="done";drawDone();return}
@@ -633,6 +752,7 @@ document.addEventListener("click",e=>{
 });
 function keepCust(){ if($("#cShop")) readCust(); }
 document.addEventListener("input",e=>{
+  if(e.target.dataset.t){tax[e.target.dataset.t]=e.target.value;tax.sent=0;e.target.classList.remove("bad");store.set("qy_tax",tax);return}   // تنحفظ وهو يكتب
   if(["cShop","cOwner","cPhone","cLoc","cNotes"].includes(e.target.id)){readCust();return}   // تنحفظ وهو يكتب
   if(e.target.id==="q"){renderList();return}
   if(e.target.id==="pq"){sel.q=Math.max(0,toInt(e.target.value));const b=$("#addBtn");if(b)b.textContent=`أضف للطلب · ${money(h(byNo[sel.n].price)*sel.q)} ر.س`;return}
@@ -640,7 +760,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",e=>{
   if(e.target.dataset.li!==undefined){const q=toInt(e.target.value);const i=+e.target.dataset.li;if(q<1){cart.splice(i,1)}else cart[i].q=q;saveCart();keepCust();drawCartView()}
 });
-["ovP","ovC","ovI"].forEach(id=>$("#"+id).addEventListener("click",e=>{if(e.target.id===id)e.target.classList.remove("open")}));
+["ovP","ovC","ovI","ovT"].forEach(id=>$("#"+id).addEventListener("click",e=>{if(e.target.id===id)e.target.classList.remove("open")}));
 const tools=$("#tools");
 window.addEventListener("scroll",()=>tools.classList.toggle("stuck",window.scrollY>tools.offsetTop-2),{passive:true});
 

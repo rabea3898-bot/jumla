@@ -1,0 +1,24 @@
+{
+ "name": "كتالوج الجملة — قرمشيات أم يزن",
+ "short_name": "أم يزن جملة",
+ "lang": "ar",
+ "dir": "rtl",
+ "id": "/jumla/",
+ "start_url": "/jumla/",
+ "scope": "/jumla/",
+ "display": "standalone",
+ "background_color": "#FFFBF4",
+ "theme_color": "#F39200",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

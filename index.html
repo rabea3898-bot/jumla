@@ -607,7 +607,7 @@ async function copyOrder(){
 }
 
 /* ===== بيانات الفاتورة الضريبية (الرقم الضريبي والعنوان الوطني) — تنحفظ في شيت «تسجيل المحلات من الكتالوج» ===== */
-const SHOP_URL = "";   // فاضي = الخانة مخفية
+const SHOP_URL = "https://script.google.com/macros/s/AKfycbw5Gbff4Ws0FrTA8HV9hSt_RhrYYiFaufhg57Qk2YA3Ot6rQuC7fzxQRHOZt0e2s5LL/exec";   // فاضي = الخانة مخفية
 const TAX0 = {reg:true,shop:"",phone:"",owner:"",legal:"",vat:"",cr:"",sa:"",bld:"",street:"",dist:"",city:"",zip:"",add:"",sent:0};
 let tax = Object.assign({},TAX0,store.get("qy_tax",{}));
 const TF = [ // المفتاح، العنوان، إجباري؟، مثال، أرقام؟، تلميح
